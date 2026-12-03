@@ -9,7 +9,7 @@ Configure GitHub Actions secrets:
 - Required repository Actions secret `SUB_STORE_FRONTEND_BACKEND_PATH`: a non-empty path name using letters, digits, `_` or `-`. There is no minimum length, and the leading `/` is optional: `sub` and `/sub` both use `/sub` as the management prefix. Configure it under GitHub **Settings → Secrets and variables → Actions → Repository secrets**. The deploy workflow validates it before building and writes it to the Worker through `wrangler secret put` immediately before deployment. Empty values, `/` alone and names containing other characters stop deployment. Never put its value in Wrangler config, frontend assets or this repository.
 - Optional `SUB_STORE_ADMIN_TOKEN`: an additional bearer check for management APIs/downloads. The stock frontend does not add this header automatically; normally leave this unset and use the native secret backend path.
 
-No D1, KV, R2, Dynamic Workers or Containers service is used. A SQLite Durable Object named `SubscriptionStore` is created through the `substore-sqlite-v1` Wrangler migration. Do not remove/rename this migration or class after deployment: it owns the persistent official Sub-Store data.
+The default deployment uses a SQLite Durable Object named `SubscriptionStore`, created through the `substore-sqlite-v1` Wrangler migration. Do not remove or rename this migration or class after deployment because it owns the persistent Sub-Store data. R2 is optional for MMDB.
 
 Optional Worker configuration:
 
@@ -17,6 +17,33 @@ Optional Worker configuration:
 - `SUB_STORE_PUSH_SERVICE`: Worker secret containing an HTTPS URL template with `[推送标题]` / `[推送内容]`, or an HTTPS webhook receiving JSON `{title, content}` via POST. Shoutrrr schemes are not supported. Notifications are disabled when unset; delivery is attempted at most three times. The deployment workflow does not overwrite these optional values.
 
 The Sync page exposes task state. At most 50 artifacts may have active schedules, each at least five minutes apart; times are best effort and Alarm is at least once. A crash after an external upload/notification but before recording success can repeat delivery. Network calls are bounded and notifications have a pending backlog limit of 20.
+
+## Optional outbound proxies and MMDB
+
+Set `SUB_STORE_OUTBOUND_PROXIES` as a Worker secret containing one JSON object. This example defines two aliases. Replace the example endpoints and destination hosts with those for your installation.
+
+```json
+{
+  "edge": { "url": "http://proxy.example.net:3128", "hosts": ["subscriptions.example.org"] },
+  "socks": { "url": "socks5://proxy.example.net:1080", "hosts": ["subscriptions.example.org"] }
+}
+```
+
+From `worker/`, run `npx wrangler secret put SUB_STORE_OUTBOUND_PROXIES < /path/to/proxies.json` using a local file outside the repository. The deploy workflow preserves that Worker secret. Proxy authentication can be supplied as URL-encoded credentials in the secret. The HTTP proxy must allow CONNECT to the destination port. Keep the proxy endpoint trusted because `http:` and `socks5:` use a plain TCP first hop. HTTPS destinations use certificate-verified TLS through the tunnel.
+
+In a subscription, remote file or the default request settings, enter an alias such as `edge`. A QuickJS script can call `$substore.http.get({ url, proxy: "edge" })`. The `opts.policy`, `node` and `policy-descriptor` fields also accept an alias. Set `DIRECT` to override a configured default. Use exact destination hostnames and standard HTTP(S) ports. Redirects use the same proxy and must also match its host list. Only allow destinations you trust your proxy to resolve and reach.
+
+The local workerd tests verify TLS hostname checks through both proxy protocols. Verify an HTTPS download on the deployed Worker as well because the tunnel uses the `expectedServerHostname` option on `startTls()`, which workerd currently marks as unsupported.
+
+For MMDB, create an R2 bucket and upload the databases under the object keys `country.mmdb` and `asn.mmdb`. Each object can be up to 16 MiB. Add this binding to the Wrangler configuration used to deploy your instance:
+
+```toml
+[[r2_buckets]]
+binding = "SUB_STORE_MMDB"
+bucket_name = "your-substore-mmdb"
+```
+
+In a QuickJS Script Operator, instantiate `const db = new ProxyUtils.MMDB()` and call `db.geoip(ip)`, `db.ipasn(ip)` or `db.ipaso(ip)`. These return the country code, ASN number and ASN organization respectively. Replace the R2 objects to update the databases. The Worker checks for changes when running scripts, at most once every 15 minutes after a successful load. Lookups for an unlisted address return `undefined`. An unavailable database reports an explicit error.
 
 ## Native access control and public shares
 
@@ -47,6 +74,8 @@ The `official-v3` Durable Object starts with empty official Sub-Store data. No p
 
 ## Local verification
 
+Use the CI version of Node.js 22 (22.19 or newer) and OpenSSL for the local TLS proxy fixture.
+
 ```sh
 cd worker
 npm ci
@@ -74,7 +103,7 @@ There is currently no automatic upstream-sync workflow in this repository. A new
 
 `workers.dev` serves both the frontend and API; a custom domain may be bound to the same Worker. API/download/share paths are explicitly routed to the Worker before SPA fallback.
 
-User JavaScript is interpreted with QuickJS/WASM. Node-only modules, local files/MMDB, client proxy/policy routing and complete Node cron/notification implementations remain unavailable. See README for supported bridges, size limits and tested functionality.
+User JavaScript runs in QuickJS/WASM. Node-only modules, arbitrary local files and complete Node cron/notification implementations remain unavailable. See README for supported bridges, size limits and tested functionality.
 
 ## Data compatibility and rollback
 

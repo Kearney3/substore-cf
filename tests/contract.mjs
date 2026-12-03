@@ -236,14 +236,14 @@ try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const remote = await api('/api/preview/sub', 'POST', { name, source: 'remote', url: `http://127.0.0.1:${server.address().port}/subscription`, process: [] });
     assert.equal(remote.processed.length, 2, 'Remote HTTP subscription must use the Workers fetch adapter');
-    // Proxy/policy routing is unavailable on Workers and must fail explicitly instead of silently going direct.
+    // Unknown proxy names and raw URLs must fail explicitly instead of going direct.
     const remoteUrl = `http://127.0.0.1:${server.address().port}/subscription#noCache`;
     assert.equal((await raw('/api/preview/sub', 'POST', { name, source: 'remote', url: remoteUrl, proxy: 'MyPolicy', process: [] })).status, 500);
     assert.equal((await api('/api/preview/sub', 'POST', { name, source: 'remote', url: remoteUrl, proxy: 'DIRECT', process: [] })).processed.length, 2);
     for (const routing of ["opts: { policy: 'MyPolicy' }", "node: 'MyPolicy'", "'policy-descriptor': 'MyPolicy'", "proxy: 'http://127.0.0.1:7890'"]) {
       const routed = await raw('/api/preview/sub', 'POST', { ...sub, process: [{ type: 'Script Operator', args: { mode: 'script', content: `async function operator(nodes) { await $substore.http.get({ url: '${remoteUrl}', ${routing} }); return nodes; }` } }] });
       assert.equal(routed.status, 500, routing);
-      assert.match(await routed.text(), /routing is unavailable on Cloudflare Workers/, routing);
+      assert.match(await routed.text(), /Outbound proxy is not configured/, routing);
     }
   }
   console.log(`Official Sub-Store contracts passed: access and shares, CRUD, exporters, script sandbox and limits, files, logs, schedules, large Unicode persistence, backup and concurrent writes${server ? ', remote HTTP' : ''}.`);

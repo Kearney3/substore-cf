@@ -52,18 +52,18 @@
 
 | 优先级 | 功能 | 原版 | 当前 | 免费方案做法 |
 | --- | --- | --- | --- | --- |
-| P1 | 脚本 API 完整度 | Node `new Function`，可传回调、`require`、完整 Buffer | 回调传给 host 被拒；无 `require`；Buffer 子集；`ProxyUtils.process/MMDB/Gist/ipAddress/age` 未桥接 | 先收集真实脚本失败日志，再按频率桥接；`ProxyUtils.process` 可复用 scriptDepth 防递归。回调类 API 改为 guest 端实现 |
+| P1 | 脚本 API 完整度 | Node `new Function`，可传回调、`require`、完整 Buffer | 回调传给 host 被拒；无 `require`；Buffer 子集；`ProxyUtils.process/Gist/ipAddress/age` 未桥接 | 先收集真实脚本失败日志，再按频率桥接；`ProxyUtils.process` 可复用 scriptDepth 防递归。回调类 API 改为 guest 端实现 |
 | P1 | 脚本时限 | 无限制 | 3 秒（含 async 等待）、2,000 次中断 | 区分 CPU 中断预算与网络等待预算；网络等待放宽到约 10 秒，仍受请求 25 秒总时限约束 |
 | P1 | 下载体积 | 无硬限制 | 单次下载 1 MiB | 大订阅/远程规则文件常超 1 MiB；按类型提高到 4–5 MiB 并测 DO 内存 |
-| P2 | GeoIP / ASN（MMDB） | 读取本地 MMDB | 不支持 | 从用户配置的 URL 拉取 MMDB，存入 Cache API 或 DO 分块，纯 JS 读取器查询；需单独体积上限 |
-| P2 | 经代理下载订阅 | HTTP/SOCKS5 代理 | 不支持 | Workers `connect()` TCP sockets（免费可用）实现 HTTP CONNECT / SOCKS5 客户端，仅用于下载 |
 | P2 | Gist 备份/同步 | 官方路由 | 路由存在，未用真实 GitHub 验证 | 用测试 token 做一次真实上传/下载验收 |
 | P3 | 通知 | Shoutrrr 多渠道 | HTTP 模板/webhook | 按需增加 Bark/Telegram 等纯 HTTP 渠道 |
 | 不可行 | 节点可用性检测（http_meta）、mihomo 内核、子进程、本地任意文件 | Node + 二进制 | 不支持 | 免费 Workers 无法运行二进制；保持明确报错 |
+
+MMDB 查询和指定代理出站现已通过本地验收。QuickJS 从配置的 R2 数据库查询国家和 ASN。订阅、文件及脚本 HTTP 请求可通过别名使用 HTTP CONNECT 或 SOCKS5。线上部署方式见 [配置说明](../DEPLOY.md#optional-outbound-proxies-and-mmdb)。
 
 ## 执行顺序
 
 1. 提交并部署 P0，线上验证覆写。
 2. 开启日志（`logsMaxCount`）收集脚本失败原因，据此做 P1 API 桥接与时限调整。
-3. P1 下载体积；P2 按用户需求选择 MMDB 或代理下载。
+3. 验证 P1 下载体积及新功能在生产免费版的表现。
 4. 每项都扩充 `tests/contract.mjs`，与锁定官方版本做原生对比（`tests/native-parity.mjs`）。

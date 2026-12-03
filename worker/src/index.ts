@@ -2,14 +2,24 @@ import { DurableObject } from 'cloudflare:workers';
 import { runOfficial } from './official/runtime.js';
 import { executeScript } from './scripts';
 import { backendPathSecret, nextCron, redact } from './schedule';
-declare global { namespace Cloudflare { interface Env { ADMIN_TOKEN?: string; SUB_STORE_FRONTEND_BACKEND_PATH?: string; SUB_STORE_PUSH_SERVICE?: string; SUB_STORE_CRON_TIMEZONE?: string; } } }
+import { OutboundRoutes } from './proxy';
+import { Mmdb } from './mmdb';
+declare global { namespace Cloudflare { interface Env { ADMIN_TOKEN?: string; SUB_STORE_FRONTEND_BACKEND_PATH?: string; SUB_STORE_PUSH_SERVICE?: string; SUB_STORE_CRON_TIMEZONE?: string; SUB_STORE_OUTBOUND_PROXIES?: string; SUB_STORE_MMDB?: R2Bucket; } } }
 
 const MAX_BYTES = 1024 * 1024;
 const failure = (code: string, message: string, status = 500) => Response.json({
   status: 'failed', error: { code, type: 'WorkersError', message },
 }, { status });
 
-async function boundedText(response: Response | Request, limit = MAX_BYTES): Promise<string> {
+interface TextBody {
+  headers: { get(name: string): string | null };
+  body: { getReader(): {
+    read(): Promise<{ done: boolean; value?: Uint8Array }>;
+    cancel(): Promise<void>;
+  } } | null;
+}
+
+async function boundedText(response: TextBody, limit = MAX_BYTES): Promise<string> {
   if (Number(response.headers.get('content-length')) > limit) throw new Error('Content exceeds the Workers adapter limit');
   if (!response.body) return '';
   const reader = response.body.getReader();
@@ -18,7 +28,7 @@ async function boundedText(response: Response | Request, limit = MAX_BYTES): Pro
   try {
     for (;;) {
       const { value, done } = await reader.read();
-      if (done) break;
+      if (done || !value) break;
       length += value.byteLength;
       if (length > limit) throw new Error('Content exceeds the Workers adapter limit');
       chunks.push(value);
@@ -34,8 +44,12 @@ async function boundedText(response: Response | Request, limit = MAX_BYTES): Pro
 // ponytail: serialize its shared JSON database; shard by installation if multi-tenancy is added.
 export class SubscriptionStore extends DurableObject<Cloudflare.Env> {
   private queue: Promise<unknown> = Promise.resolve();
+  private readonly outbound: OutboundRoutes;
+  private readonly mmdb?: Mmdb;
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
+    this.outbound = new OutboundRoutes(env.SUB_STORE_OUTBOUND_PROXIES);
+    if (env.SUB_STORE_MMDB) this.mmdb = new Mmdb(env.SUB_STORE_MMDB);
     this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
     this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS preference_chunks (key TEXT NOT NULL, part INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY(key, part))');
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS tasks (name TEXT PRIMARY KEY, cron TEXT NOT NULL, next_run INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'scheduled', error TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL DEFAULT 0)");
@@ -153,6 +167,9 @@ export class SubscriptionStore extends DurableObject<Cloudflare.Env> {
       const changed = new Set<string>();
       const notices: string[] = [];
       let fetchCount = 0;
+      const countFetch = () => {
+        if (++fetchCount > 40) throw new Error('Workers fetch limit exceeded');
+      };
       let scriptCalls = 0, scriptDepth = 0;
       const fetches = new Set<Promise<any>>();
       const settings = JSON.parse(values.get('sub-store') || '{}').settings || {};
@@ -165,8 +182,9 @@ export class SubscriptionStore extends DurableObject<Cloudflare.Env> {
             executeScript: async (call: Parameters<typeof executeScript>[0]) => {
               if (++scriptCalls > 20 || scriptDepth >= 4) throw new Error('Script call or nesting limit exceeded');
               scriptDepth++;
-              try { return await executeScript(call, signal); } finally { scriptDepth--; }
+              try { return await executeScript(call, signal, this.mmdb); } finally { scriptDepth--; }
             },
+            validateDownloadRoute: (url: string, proxy: unknown) => this.outbound.resolve(new URL(url), proxy),
             validateCron: (cron: string) => nextCron(cron, Date.now(), this.env.SUB_STORE_CRON_TIMEZONE || 'UTC'),
             redact: safeLog,
             $request: { url: request.url, method: request.method, headers: Object.fromEntries(request.headers), body },
@@ -182,22 +200,25 @@ export class SubscriptionStore extends DurableObject<Cloudflare.Env> {
             },
             $task: { fetch: async (options: TaskOptions) => {
               signal.throwIfAborted();
-              if (++fetchCount > 40) throw new Error('Workers fetch limit exceeded');
+              countFetch();
               while (fetches.size >= 4) await Promise.race(fetches);
               signal.throwIfAborted();
               const work = (async () => {
-              const url = new URL(options.url);
-              if (!['https:', 'http:'].includes(url.protocol)) throw new Error('Only HTTP(S) subscription URLs are supported');
-              for (const route of [options.opts?.policy, options.routing]) {
-                if (route && route !== 'DIRECT') throw new Error('Proxy/policy routing is unavailable on Cloudflare Workers; requests can only be sent directly');
-              }
-              const response = await fetch(url, {
-                method: options.method || 'GET', headers: options.headers,
-                body: ['GET', 'HEAD'].includes(options.method || 'GET') ? undefined : options.body,
-                signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
-              });
-              const text = await boundedText(response);
-              return { statusCode: response.status, headers: Object.fromEntries(response.headers), body: text, bodyBytes: new TextEncoder().encode(text).buffer };
+                const url = new URL(options.url);
+                if (!['https:', 'http:'].includes(url.protocol)) throw new Error('Only HTTP(S) subscription URLs are supported');
+                const route = this.outbound.resolve(url, options.opts?.policy, ...(options.routes ?? []));
+                const method = (options.method || 'GET').toUpperCase();
+                const init = {
+                  method,
+                  headers: options.headers,
+                  body: method === 'GET' || method === 'HEAD' ? undefined : options.body,
+                  signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+                };
+                const read = async (response: TextBody & { status: number; headers: Iterable<[string, string]> }) => {
+                  const text = await boundedText(response);
+                  return { statusCode: response.status, headers: Object.fromEntries(response.headers), body: text, bodyBytes: new TextEncoder().encode(text).buffer };
+                };
+                return route ? this.outbound.send(route, url, init, read, countFetch) : read(await fetch(url, init));
               })();
               fetches.add(work);
               try { return await work; } finally { fetches.delete(work); }
@@ -258,8 +279,7 @@ export class SubscriptionStore extends DurableObject<Cloudflare.Env> {
 interface TaskOptions {
   url: string; method?: string; headers?: Record<string, string>; body?: string;
   opts?: { policy?: string };
-  // Surge/Loon node or policy-descriptor, or a Node proxy URL, forwarded by the patched official HTTP client.
-  routing?: string;
+  routes?: unknown[];
 }
 interface OfficialResponse { status?: number | string; body?: string; headers?: Record<string, string>; }
 
@@ -295,8 +315,8 @@ export default {
     const response = await env.SUBSTORE.getByName('official-v3').handle(request);
     if (url.pathname === '/api/utils/env' && response.ok) {
       const data = await response.json() as { data: { feature: Record<string, unknown>; meta: Record<string, unknown> } };
-      data.data.feature = { ...data.data.feature, workers: true, share: true, scripts: true, nodeScripts: true, responseScripts: true, fileScripts: true, artifactCron: true, httpNotifications: Boolean(env.SUB_STORE_PUSH_SERVICE), proxyPolicy: false };
-      data.data.meta = { ...data.data.meta, workers: { secretPath: prefix, scriptEngine: 'QuickJS', cronTimezone: env.SUB_STORE_CRON_TIMEZONE || 'UTC', minCronIntervalSeconds: 300, limits: { scriptBytes: 131072, scriptMemoryBytes: 16777216, preferenceBytes: 4194304, fetches: 40 } }, runtime: 'cloudflare-workers', source: 'https://github.com/sub-store-org/Sub-Store', sourceRef: 'a3e61061e50b40e5c5938969aab915d05d8d7069' };
+      data.data.feature = { ...data.data.feature, workers: true, share: true, scripts: true, nodeScripts: true, responseScripts: true, fileScripts: true, artifactCron: true, httpNotifications: Boolean(env.SUB_STORE_PUSH_SERVICE), proxyPolicy: new OutboundRoutes(env.SUB_STORE_OUTBOUND_PROXIES).enabled, mmdb: Boolean(env.SUB_STORE_MMDB) };
+      data.data.meta = { ...data.data.meta, workers: { secretPath: prefix, scriptEngine: 'QuickJS', cronTimezone: env.SUB_STORE_CRON_TIMEZONE || 'UTC', minCronIntervalSeconds: 300, limits: { scriptBytes: 131072, scriptMemoryBytes: 16777216, preferenceBytes: 4194304, fetches: 40 } }, runtime: 'cloudflare-workers', source: 'https://github.com/sub-store-org/Sub-Store', sourceRef: '1028246d7207bd37c68fd3dba262e5a70ea9781b' };
       return Response.json(data, { headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
     }
     response.headers.set('Cache-Control', 'no-store');

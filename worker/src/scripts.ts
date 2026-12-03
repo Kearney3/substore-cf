@@ -3,16 +3,19 @@ import variant from '@jitl/quickjs-wasmfile-release-sync';
 import wasmModule from '../node_modules/@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm';
 import lodashSource from './official/lodash.txt';
 import { Buffer } from 'node:buffer';
+import type { Mmdb } from './mmdb';
 
 export interface ScriptCall { name: string; script: string; input: unknown[]; globals: Record<string, any>; }
 // Only the immutable WASM module is reused; runtimes, globals and handles belong to one call.
 let modulePromise: ReturnType<typeof newQuickJSWASMModuleFromVariant> | undefined;
 
-export async function executeScript(call: ScriptCall, requestSignal: AbortSignal): Promise<unknown> {
+export async function executeScript(call: ScriptCall, requestSignal: AbortSignal, mmdb?: Mmdb): Promise<unknown> {
   const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(3000)]);
   if (!['operator', 'filter', 'transformFunction'].includes(call.name)) throw new Error('Unsupported script entrypoint');
   // Official shortcut/override wrappers inline the user script twice; 512 KiB evaluated source keeps 256 KiB user scripts working.
   if (new TextEncoder().encode(call.script).length > 512 * 1024) throw new Error('Script exceeds 256 KiB');
+  signal.throwIfAborted();
+  const lookup = await mmdb?.prepare();
   signal.throwIfAborted();
   const module = await (modulePromise ??= newQuickJSWASMModuleFromVariant(newVariant(variant, { wasmModule })));
   const vm = module.newContext();
@@ -81,6 +84,25 @@ export async function executeScript(call: ScriptCall, requestSignal: AbortSignal
     vm.setProp(proxyUtils, 'yaml', yaml); vm.setProp(vm.global, 'yaml', yaml); yaml.dispose();
     const base64 = object(call.globals.ProxyUtils.Base64, ['encode', 'decode']);
     vm.setProp(proxyUtils, 'Base64', base64); base64.dispose(); put('ProxyUtils', proxyUtils);
+    put('__mmdb', object(lookup));
+    vm.unwrapResult(vm.evalCode(`
+      (() => {
+        const lookup = globalThis.__mmdb;
+        delete globalThis.__mmdb;
+        const query = (method, ip) => {
+          if (!lookup[method]) throw new Error('MMDB storage is not configured');
+          return lookup[method](ip);
+        };
+        ProxyUtils.MMDB = class MMDB {
+          constructor(options = {}) {
+            if (options.country || options.asn) throw new Error('Use the configured Workers MMDB databases');
+          }
+          geoip(ip) { return query('geoip', ip); }
+          ipaso(ip) { return query('ipaso', ip); }
+          ipasn(ip) { return query('ipasn', ip); }
+        };
+      })()
+    `)).dispose();
     for (const key of ['b64d', 'b64e', 'produceArtifact']) put(key, hostFunction(key, call.globals[key]));
     for (const key of ['flowUtils', 'DOMAIN_RESOLVERS']) put(key, object(call.globals[key]));
     put('scriptResourceCache', object(call.globals.scriptResourceCache, ['get', 'set', 'remove']));

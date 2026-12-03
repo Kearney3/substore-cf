@@ -28,7 +28,7 @@ if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
 patch('src/views/editor/ActionBlock.vue', [
   ["import i18nFile from '@/locales/zh';", "import i18nFile from '@/locales/zh';\nimport { useGlobalStore } from '@/store/global';"],
   ["Object.keys(i18nFile.editorPage.subConfig.nodeActions).map(type =>", "Object.keys(i18nFile.editorPage.subConfig.nodeActions).filter(type => { const feature = useGlobalStore().env.feature; if (!feature?.workers) return true; if (type === 'Response Transformer') return feature.responseScripts === true; if (type.includes('Script')) return (sourceType === 'file' ? feature.fileScripts : feature.nodeScripts) === true; return true; }).map(type =>"],
-  ['<div v-if="actionTip" class="action-block-tip">', '<div v-if="useGlobalStore().env.feature?.workers" class="action-block-tip">{{ useGlobalStore().env.feature?.scripts ? \'支持受限脚本；不支持 Node 模块、本地文件或代理策略。脚本大小和运行时间有限制。\' : \'此后端暂不支持自定义脚本。\' }}</div>\n    <div v-if="actionTip" class="action-block-tip">'],
+  ['<div v-if="actionTip" class="action-block-tip">', '<div v-if="useGlobalStore().env.feature?.workers" class="action-block-tip">{{ useGlobalStore().env.feature?.scripts ? \'脚本在 QuickJS 沙箱执行，可使用后端配置的代理和 MMDB 查询。脚本大小和运行时间有限制。\' : \'此后端暂不支持自定义脚本。\' }}</div>\n    <div v-if="actionTip" class="action-block-tip">'],
 ]);
 patch('src/views/SyncEditor.vue', [
   ['env.value.backend !== "Node"', 'env.value.backend !== "Node" && !env.value?.feature?.artifactCron'],
@@ -80,4 +80,22 @@ patch('src/utils/share.ts', [[
   "  const publicHost = normalizedShareBaseUrl\n    || (host.endsWith(secretPath) ? host.slice(0, -secretPath.length) : host);",
   "  const apiHost = normalizeShareBaseUrl(host);\n  const publicHost = normalizedShareBaseUrl || normalizeShareBaseUrl(\n    secretPath && apiHost.endsWith(secretPath) ? apiHost.slice(0, -secretPath.length) : apiHost,\n  );",
 ]]);
+for (const [path, env] of [
+  ['src/views/SubEditor.vue', 'globalStore.env'],
+  ['src/views/FileEditor.vue', 'globalStore.env'],
+  ['src/views/My.vue', 'backendEnv.value'],
+]) {
+  const entry = 'const proxyTips = () => {';
+  patch(path, [[entry, `${entry}
+  if (${env}.feature?.workers) {
+    Dialog({
+      title: 'Workers 出站代理',
+      content: ${env}.feature?.proxyPolicy
+        ? '填写管理员配置的代理别名。填写 DIRECT 可直连。'
+        : '当前 Worker 尚未配置出站代理。留空或填写 DIRECT 可直连。',
+      noCancelBtn: true,
+    });
+    return;
+  }`]]);
+}
 console.log('Applied Workers capability and source notices to the official frontend.');

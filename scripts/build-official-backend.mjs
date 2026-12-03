@@ -132,11 +132,25 @@ const result = await build({
       const taskOptions = 'body: options.body,\n                opts: options.opts,\n            });';
       if (source.split(taskOptions).length !== 2) throw new Error('Review official HTTP routing options');
       return { contents: source.replace(notificationEntry, notificationEntry + '\n        $notify(title, subtitle, content, options); return;')
-        .replace(taskOptions, "body: options.body,\n                opts: options.opts,\n                routing: options.node ?? options['policy-descriptor'] ?? options.proxy,\n            });"), loader: 'js' };
+        .replace(taskOptions, "body: options.body,\n                opts: options.opts,\n                routes: [options.node, options['policy-descriptor'], options.proxy],\n            });"), loader: 'js' };
     });
     build.onLoad({ filter: /utils\/env\.js$/ }, ({ path }) => ({
       contents: readFileSync(path, 'utf8').replace("backend = 'QX'", "backend = 'CloudflareWorkers'"), loader: 'js',
     }));
+    build.onLoad({ filter: /utils\/(download|flow)\.js$/ }, ({ path }) => {
+      const source = readFileSync(path, 'utf8');
+      const cacheKey = 'const id = hex_md5(\n        `${customHeaders ? JSON.stringify(customHeaders) : userAgent}${url}`,';
+      const customKey = '`#sub-store-cached-custom-${$arguments?.cacheKey}`';
+      if (source.split(cacheKey).length !== 2 || (path.endsWith('/download.js') && !source.includes(customKey))) {
+        throw new Error('Review upstream download caching');
+      }
+      return {
+        contents: source.replace(cacheKey, 'runtime.validateDownloadRoute(url, proxy);\n    ' +
+          cacheKey.replace('${url}`,', '${url}${proxy && proxy !== "DIRECT" ? "\\0" + proxy : ""}`,'))
+          .replace(customKey, '(proxy && proxy !== "DIRECT" ? `#sub-store-workers-proxy-cache-${JSON.stringify([proxy, $arguments.cacheKey])}` : ' + customKey + ')'),
+        loader: 'js',
+      };
+    });
   } }],
 });
 const output = resolve(root, 'worker/src/official');
