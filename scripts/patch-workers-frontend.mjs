@@ -75,4 +75,9 @@ writeFileSync(appPath, appSource.replaceAll("route.path === '/subs'", "route.pat
 for (const path of ['src/views/share/ShareEditorPage.vue', 'src/components/ShareListItem.vue']) {
   patch(path, [['env.value?.meta?.node?.env?.SUB_STORE_FRONTEND_BACKEND_PATH || ""', 'env.value?.meta?.workers?.secretPath || env.value?.meta?.node?.env?.SUB_STORE_FRONTEND_BACKEND_PATH || ""']]);
 }
+// Normalize the API host before and after removing the management path.
+patch('src/utils/share.ts', [[
+  "  const publicHost = normalizedShareBaseUrl\n    || (host.endsWith(secretPath) ? host.slice(0, -secretPath.length) : host);",
+  "  const apiHost = normalizeShareBaseUrl(host);\n  const publicHost = normalizedShareBaseUrl || normalizeShareBaseUrl(\n    secretPath && apiHost.endsWith(secretPath) ? apiHost.slice(0, -secretPath.length) : apiHost,\n  );",
+]]);
 console.log('Applied Workers capability and source notices to the official frontend.');

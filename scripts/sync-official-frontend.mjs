@@ -10,7 +10,7 @@ const checkout = resolve(root, 'frontend');
 const output = resolve(root, 'frontend-dist');
 // 默认使用官方仓库，可通过环境变量 FRONTEND_REPO 覆盖
 const repo = process.env.FRONTEND_REPO || 'https://github.com/sub-store-org/Sub-Store-Front-End.git';
-const ref = process.env.FRONTEND_REF || '4bd7b0acbe65466b933ccea14fc61dbebe036ead';
+const ref = process.env.FRONTEND_REF || 'fdea554e75813a3b7884b5916b2f8c4d933d04d8';
 const pnpmVersion = process.env.PNPM_VERSION || '11.0.9';
 const pnpmArgs = ['--yes', `pnpm@${pnpmVersion}`];
 

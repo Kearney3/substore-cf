@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 
 const root = resolve(import.meta.dirname, '..');
-const ref = 'a3e61061e50b40e5c5938969aab915d05d8d7069';
+const ref = '1028246d7207bd37c68fd3dba262e5a70ea9781b';
 const checkout = process.env.SUBSTORE_SOURCE || resolve(root, '.upstream-backend');
 function run(cmd, args, cwd = root) { execFileSync(cmd, args, { cwd, stdio: 'inherit' }); }
 if (!existsSync(checkout)) {
@@ -105,13 +105,18 @@ const result = await build({
     });
     build.onLoad({ filter: /restful\/token\.js$/ }, ({ path }) => {
       const source = readFileSync(path, 'utf8');
-      const start = source.indexOf('    if (!ENV().isNode) {', source.indexOf('async function signToken'));
-      const end = source.indexOf('    try {', start);
-      const msRequire = 'const ms = eval(`require("ms")`);';
-      if (start < 0 || end < 0 || !source.includes('const nanoid = eval(`require("nanoid")`);') || !source.includes(msRequire)) throw new Error('Review official token creation changes');
-      // Reuse official validation, expiration and count rules with Web Crypto token generation.
-      // Bundle ms so duration expiry (the frontend's "30d"-style shares) works without Node require.
-      return { contents: "import { customAlphabet, urlAlphabet } from 'nanoid';\nimport parseDuration from 'ms';\n" + (source.slice(0, start) + source.slice(end)).replace('const nanoid = eval(`require("nanoid")`);', 'const nanoid = { customAlphabet, urlAlphabet };').replace(msRequire, 'const ms = parseDuration;'), loader: 'js' };
+      const generator = /^function generateShareToken\(\) \{[\s\S]*?^\}/m;
+      const environmentGuard = /^    if \(!ENV\(\)\.isNode && !ENV\(\)\.isSubsCheckPro\) \{[\s\S]*?^    \}\n/m;
+      const fallbackImport = "import { nanoid as nonSecureNanoid } from 'nanoid/non-secure';\n";
+      if (!generator.test(source) || !environmentGuard.test(source) || !source.includes(fallbackImport)) {
+        throw new Error('Review official token creation changes');
+      }
+      // Workers have Web Crypto. Keep token creation available and fail closed if secure generation fails.
+      return {
+        contents: source.replace(generator, 'function generateShareToken() { return customAlphabet(urlAlphabet)(); }')
+          .replace(environmentGuard, '').replace(fallbackImport, ''),
+        loader: 'js',
+      };
     });
     build.onLoad({ filter: /runtime\/(fs|path|net|tls|dgram|worker-threads|stream-promises|child-process)\.js$/ }, () => ({
       contents: 'export default function unavailableNodeBuiltin() { return undefined; }', loader: 'js',

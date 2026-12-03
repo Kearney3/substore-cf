@@ -16,7 +16,7 @@
 
 本方案检查了本地源码、现有验收脚本、锁定版本的部分官方源码，以及 Cloudflare 当前文档。没有检查账户真实套餐、线上部署版本、线上数据、浏览器行为或实际额度；“当前”以下均指本地实现。
 
-- 后端锁定官方 2.42.3 / `a3e61061e50b40e5c5938969aab915d05d8d7069`，前端锁定 `4bd7b0acbe65466b933ccea14fc61dbebe036ead`。
+- 后端锁定官方 2.44.38 / `1028246d7207bd37c68fd3dba262e5a70ea9781b`，前端锁定官方 2.34.6 / `fdea554e75813a3b7884b5916b2f8c4d933d04d8`。
 - `worker/src/index.ts` 使用 `SubscriptionStore` / `official-v3`，读取 preferences 全表，启动独立官方运行时，成功后事务提交变更。全部请求进入同一 Promise 队列。
 - `scripts/build-official-backend.mjs` 使用官方跨平台代理运行时，将 Node 部分模块替换为空实现，强制非 Node 环境；构建后把所有 `eval` / `new Function` 替换为拒绝执行。
 - `scripts/patch-workers-frontend.mjs` 根据 `CloudflareWorkers` 名称隐藏 Script / Response Transformer 操作，并显示固定限制提示。
@@ -143,8 +143,8 @@ flowchart LR
 核对时间：2026-10-14。平台文档可能变化，实施时复核实际账户可用性与限额。
 
 - [Sub-Store 官方功能与 Node 部署说明](https://github.com/sub-store-org/Sub-Store)
-- [锁定版本脚本处理器](https://github.com/sub-store-org/Sub-Store/blob/a3e61061e50b40e5c5938969aab915d05d8d7069/backend/src/core/proxy-utils/processors/index.js)
-- [锁定版本 Artifact cron](https://github.com/sub-store-org/Sub-Store/blob/a3e61061e50b40e5c5938969aab915d05d8d7069/backend/src/utils/artifact-cron.js)
+- [锁定版本脚本处理器](https://github.com/sub-store-org/Sub-Store/blob/1028246d7207bd37c68fd3dba262e5a70ea9781b/backend/src/core/proxy-utils/processors/index.js)
+- [锁定版本 Artifact cron](https://github.com/sub-store-org/Sub-Store/blob/1028246d7207bd37c68fd3dba262e5a70ea9781b/backend/src/utils/artifact-cron.js)
 - [QuickJS/WASM 官方项目与 Workers 示例](https://github.com/justjake/quickjs-emscripten)
 - [Workers 平台限额](https://developers.cloudflare.com/workers/platform/limits/)
 - [Durable Objects 定价与免费支持](https://developers.cloudflare.com/durable-objects/platform/pricing/)

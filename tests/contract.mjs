@@ -58,6 +58,14 @@ try {
   // The share editor's default duration expiry sends expiresIn such as "30d".
   const durationToken = (await api('/api/token', 'POST', { payload: { type: 'sub', name }, options: { expiresIn: '30d' } })).token;
   assert.equal((await publicRequest(`/share/sub/${name}?token=${encodeURIComponent(durationToken)}`)).status, 200);
+  const lifetimeToken = (await api('/api/token', 'POST', { payload: { type: 'sub', name }, options: { mode: 'duration', expiresUnit: 'lifetime' } })).token;
+  const lifetimeShare = `/share/sub/${name}?token=${lifetimeToken}`;
+  assert.equal((await publicRequest(lifetimeShare)).status, 200);
+  const lifetimeDetails = (await api(`/api/tokens?type=sub&name=${name}`)).find(item => item.token === lifetimeToken);
+  assert.equal(lifetimeDetails?.expiresUnit, 'lifetime');
+  assert.equal(lifetimeDetails.exp, undefined);
+  await api(`/api/token/${lifetimeToken}?type=sub&name=${name}`, 'DELETE');
+  assert.equal((await publicRequest(lifetimeShare)).status, 404);
   assert.equal((await publicRequest(`/share/sub/${name}`)).status, 404);
   assert.equal((await publicRequest(`/share/sub/${name}?token=invalid`)).status, 404);
   assert.equal((await publicRequest(`/share/sub/${name}-other?token=${token}`)).status, 404);

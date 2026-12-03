@@ -15,7 +15,7 @@ Official Sub-Store frontend and backend routes on one Cloudflare Workers domain.
 - Per-artifact cron schedules use persistent Durable Object Alarms, with finite retries and task status in the Sync page. Schedules default to UTC and must be at least five minutes apart.
 - Optional HTTPS notifications are delivered by Alarm with finite retries. Native backend logs are redacted and limited to 500 entries when enabled.
 
-The generated backend is pinned to official Sub-Store **2.42.3** (`a3e61061e50b40e5c5938969aab915d05d8d7069`). The frontend is pinned to `4bd7b0acbe65466b933ccea14fc61dbebe036ead`. Updating either requires reviewing the adapter and passing the integration tests; deploys do not silently pull a new backend.
+The generated backend is pinned to official Sub-Store **2.44.38** (`1028246d7207bd37c68fd3dba262e5a70ea9781b`). The frontend is pinned to official Sub-Store Front-End **2.34.6** (`fdea554e75813a3b7884b5916b2f8c4d933d04d8`). Updating either requires reviewing the adapter and passing the integration tests; deploys do not silently pull a new backend.
 
 ## Workers limits
 
