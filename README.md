@@ -1,6 +1,6 @@
-# Sub-Store on Cloudflare Workers
+# substore-cf
 
-Official Sub-Store frontend and backend routes on one Cloudflare Workers domain. The backend uses the official cross-platform runtime and proxy parsers, processors and exporters, with a Workers HTTP adapter and SQLite-backed Durable Object storage. No container, VPS, R2 subscription, or paid-plan upgrade is required by this deployment.
+substore-cf is an independently maintained Cloudflare Workers distribution of [Sub-Store](https://github.com/sub-store-org/Sub-Store). It serves the frontend and backend from one domain using a Workers HTTP adapter and SQLite-backed Durable Object storage. The project pins the upstream frontend and cross-platform backend, including their parsers, processors and exporters. The default deployment runs without a container, VPS, R2 bucket or paid Workers plan.
 
 ## Supported and validated
 
@@ -39,7 +39,7 @@ There are no account-specific database or KV IDs in the configuration. SQLite Du
 
 ## Source and licensing
 
-The original repository's code retains its MIT license. The bundled official Sub-Store runtime and the combined derivative service are distributed under **AGPL-3.0**; see [COPYING](COPYING) and [worker/src/official/LICENSE](worker/src/official/LICENSE). The frontend About page links to this fork's source.
+The original repository's code retains its MIT license. The bundled official Sub-Store runtime and the combined derivative service are distributed under **AGPL-3.0**. See [COPYING](COPYING) and [worker/src/official/LICENSE](worker/src/official/LICENSE). The frontend About page links to the substore-cf source alongside the upstream credits.
 
 To regenerate the backend from the pinned official source and locked dependencies:
 

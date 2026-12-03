@@ -1,4 +1,4 @@
-name: Deploy Sub-Store to Cloudflare
+name: Deploy substore-cf to Cloudflare
 
 on:
   push:

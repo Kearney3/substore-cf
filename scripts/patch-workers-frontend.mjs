@@ -2,6 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 const root = process.argv[2];
 if (!root) throw new Error('Usage: node scripts/patch-workers-frontend.mjs <frontend checkout>');
+const sourceRepository = process.env.GITHUB_REPOSITORY || 'Kearney3/substore-cf';
+if (!/^[\w.-]+\/[\w.-]+$/.test(sourceRepository)) throw new Error('Invalid source repository name');
 function patch(path, replacements) {
   const file = resolve(root, path);
   let text = readFileSync(file, 'utf8');
@@ -14,7 +16,18 @@ function patch(path, replacements) {
 // The official PWA uses registerType "prompt", but no update prompt is wired up, so a new service worker
 // waits behind any open tab or installed app and the precache keeps serving the previous deploy's UI.
 // Activate new deploys immediately and reload once when the new worker takes control.
-patch('vite.config.ts', [['registerType: "prompt",', 'registerType: "autoUpdate",']]);
+patch('vite.config.ts', [
+  ['registerType: "prompt",', 'registerType: "autoUpdate",'],
+  ['\n          name: "Sub-Store",', '\n          name: "substore-cf",'],
+  ['short_name: "Sub-Store",', 'short_name: "substore-cf",'],
+]);
+patch('public/manifests.json', [
+  ['"name": "Sub-Store"', '"name": "substore-cf"'],
+  ['"short_name": "Sub-Store"', '"short_name": "substore-cf"'],
+]);
+patch('index.html', [['<title>Sub-Store</title>', '<title>substore-cf</title>']]);
+patch('src/router/index.ts', [["document.title = 'Sub-Store';", "document.title = 'substore-cf';"]]);
+patch('src/views/FilePreview.vue', [[' - Sub-Store`', ' - substore-cf`']]);
 patch('src/main.ts', [["import App from './App.vue';", `import App from './App.vue';
 
 if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
@@ -64,7 +77,7 @@ const loadWorkersTasks = async (event: Event) => {
 const isNodeBackend = computed(`],
 ]);
 patch('src/views/settings/AboutUs.vue', [
-  ['</template>', '<p style="text-align:center"><a href="https://github.com/Kearney3/Substore" target="_blank" rel="noopener noreferrer">Cloudflare 部署版源码 · AGPL-3.0</a></p>\n</template>'],
+  ['</template>', `<p style="text-align:center"><a href="https://github.com/${sourceRepository}" target="_blank" rel="noopener noreferrer">substore-cf 源码 · AGPL-3.0</a></p>\n</template>`],
 ]);
 patch('src/types/store/globalStore.d.ts', [["| 'Node';", "| 'Node' | 'CloudflareWorkers';"]]);
 // The native backend-path dialog must also appear on direct management-page visits.

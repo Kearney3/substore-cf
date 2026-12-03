@@ -1,5 +1,5 @@
 {
-  "name": "sub-store-cloudflare-worker",
+  "name": "substore-cf",
   "private": true,
   "version": "3.0.0",
   "type": "module",

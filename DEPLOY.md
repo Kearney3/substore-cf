@@ -11,6 +11,8 @@ Configure GitHub Actions secrets:
 
 The default deployment uses a SQLite Durable Object named `SubscriptionStore`, created through the `substore-sqlite-v1` Wrangler migration. Do not remove or rename this migration or class after deployment because it owns the persistent Sub-Store data. R2 is optional for MMDB.
 
+Existing installations deploy to the Worker named `sub-store-cloudflare` in `worker/wrangler.toml`. The project and repository names are independent of that Cloudflare service identity and its Durable Object storage.
+
 Optional Worker configuration:
 
 - `SUB_STORE_CRON_TIMEZONE`: IANA timezone, default `UTC`. For Ulaanbaatar use `Asia/Ulaanbaatar`. Changing it recalculates existing schedules. No permanent Node cron process or Wrangler cron trigger is required.
@@ -61,7 +63,7 @@ Preview URLs are disabled because historical Worker versions predate the native 
 
 ## Deploy through Actions
 
-Push `main` or dispatch `Deploy Sub-Store to Cloudflare`. The workflow first runs the reusable `Tests` workflow (CI) and deploys only if it passes; a failed CI run never reaches Cloudflare.
+Push `main` or dispatch `Deploy substore-cf to Cloudflare`. The workflow first runs the reusable `Tests` workflow (CI) and deploys only if it passes; a failed CI run never reaches Cloudflare.
 
 1. CI: build the pinned official frontend with `VITE_API_URL=/` and the Workers capability/source patches.
 2. CI: reproduce the pinned backend, install locked Worker dependencies, generate runtime types and typecheck.

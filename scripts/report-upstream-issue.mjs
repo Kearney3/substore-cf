@@ -10,7 +10,7 @@ const headers = {
   accept: 'application/vnd.github+json',
   authorization: `Bearer ${token}`,
   'content-type': 'application/json',
-  'user-agent': 'sub-store-cloudflare-upstream-sync',
+  'user-agent': 'substore-cf-upstream-sync',
 };
 const api = `https://api.github.com/repos/${owner}/${repo}`;
 const list = await (await fetch(`${api}/issues?state=open&per_page=100`, { headers })).json();

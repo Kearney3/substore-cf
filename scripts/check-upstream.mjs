@@ -6,7 +6,7 @@ const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const statePath = resolve(root, '.upstream/state.json');
 const state = JSON.parse(readFileSync(statePath, 'utf8'));
 const token = process.env.GITHUB_TOKEN || '';
-const headers = { 'accept': 'application/vnd.github+json', 'user-agent': 'sub-store-cloudflare-upstream-sync' };
+const headers = { 'accept': 'application/vnd.github+json', 'user-agent': 'substore-cf-upstream-sync' };
 if (token) headers.authorization = `Bearer ${token}`;
 
 async function getJson(url) {
